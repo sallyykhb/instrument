@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mood Fabric Generator</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #1a1a22 0%, #08080c 65%, #030304 100%);
+      font-family: Arial, sans-serif;
+      color: white;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    #panel {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 280px;
+      height: 100vh;
+      padding: 22px;
+      background: rgba(8, 8, 12, 0.62);
+      backdrop-filter: blur(14px);
+      border-left: 1px solid rgba(255,255,255,0.08);
+      z-index: 10;
+    }
+
+    h2 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+
+    p {
+      margin: 0 0 18px;
+      font-size: 13px;
+      line-height: 1.5;
+      opacity: 0.8;
+    }
+
+    label {
+      display: block;
+      margin-top: 14px;
+      margin-bottom: 6px;
+      font-size: 13px;
+      opacity: 0.95;
+    }
+
+    input,
+    select,
+    button {
+      width: 100%;
+      margin-bottom: 10px;
+    }
+
+    input[type="range"],
+    input[type="color"],
+    select,
+    button {
+      cursor: pointer;
+    }
+
+    input[type="range"] {
+      accent-color: white;
+    }
+
+    select,
+    button {
+      border: none;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 14px;
+    }
+
+    select {
+      background: rgba(255,255,255,0.92);
+      color: #111;
+    }
+
+    button {
+      margin-top: 6px;
+      background: white;
+      color: #111;
+      font-weight: 700;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+
+    button:hover {
+      transform: scale(1.02);
+    }
+
+    .small {
+      font-size: 12px;
+      opacity: 0.7;
+      margin-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="panel">
+    <h2>Mood Fabric</h2>
+    <p>
+      Move the mouse to sculpt the fabric surface, click to create a pulse,
+      and play soft piano-like ambient notes.
+    </p>
+
+    <label for="color">Fabric Color</label>
+    <input type="color" id="color" value="#d98cff" />
+
+    <label for="intensity">Wave Intensity</label>
+    <input type="range" id="intensity" min="10" max="120" value="42" />
+
+    <label for="speed">Flow Speed</label>
+    <input type="range" id="speed" min="0.001" max="0.03" step="0.001" value="0.010" />
+
+    <label for="style">Visual Style</label>
+    <select id="style">
+      <option value="lines">Silk Lines</option>
+      <option value="dots">Beaded Texture</option>
+    </select>
+
+    <button id="musicBtn">Play Piano Ambient</button>
+    <div class="small">Tip: move the mouse slowly to see stronger fabric interaction.</div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    const colorInput = document.getElementById("color");
+    const intensityInput = document.getElementById("intensity");
+    const speedInput = document.getElementById("speed");
+    const styleInput = document.getElementById("style");
+    const musicBtn = document.getElementById("musicBtn");
+
+    let width = canvas.width = window.innerWidth;
+    let height = canvas.height = window.innerHeight;
+
+    let time = 0;
+    let clickPulse = 0;
+
+    let mouseX = width * 0.35;
+    let mouseY = height * 0.5;
+    let targetMouseX = mouseX;
+    let targetMouseY = mouseY;
+
+    window.addEventListener("resize", () => {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    });
+
+    canvas.addEventListener("mousemove", (e) => {
+      targetMouseX = e.clientX;
+      targetMouseY = e.clientY;
+    });
+
+    canvas.addEventListener("click", () => {
+      clickPulse = 65;
+      playPluck();
+    });
+
+    function hexToRgb(hex) {
+      const value = hex.replace("#", "");
+      const bigint = parseInt(value, 16);
+      return {
+        r: (bigint >> 16) & 255,
+        g: (bigint >> 8) & 255,
+        b: bigint & 255
+      };
+    }
+
+    let audioCtx = null;
+    let masterGain = null;
+    let musicInterval = null;
+    let isPlaying = false;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.18;
+        masterGain.connect(audioCtx.destination);
+      }
+    }
+
+    function playPianoNote(freq, startTime, duration, volume = 0.16) {
+      if (!audioCtx) return;
+
+      const osc = audioCtx.createOscillator();
+      const osc2 = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+
+      osc.type = "triangle";
+      osc2.type = "sine";
+
+      osc.frequency.setValueAtTime(freq, startTime);
+      osc2.frequency.setValueAtTime(freq * 2, startTime);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(1800, startTime);
+
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.linearRampToValueAtTime(volume, startTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.06, startTime + 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+      osc.connect(filter);
+      osc2.connect(filter);
+      filter.connect(gain);
+      gain.connect(masterGain);
+
+      osc.start(startTime);
+      osc2.start(startTime);
+      osc.stop(startTime + duration + 0.1);
+      osc2.stop(startTime + duration + 0.1);
+    }
+
+    function playChord(freqs, delay = 0) {
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime + delay;
+      freqs.forEach((freq, i) => {
+        playPianoNote(freq, now + i * 0.03, 2.2, 0.09);
+      });
+    }
+
+    function startMusic() {
+      initAudio();
+      if (musicInterval) clearInterval(musicInterval);
+
+      const chords = [
+        [261.63, 329.63, 392.00], // C
+        [220.00, 261.63, 329.63], // A minor
+        [196.00, 246.94, 392.00], // G
+        [174.61, 220.00, 349.23]  // F
+      ];
+
+      let index = 0;
+      playChord(chords[index]);
+
+      musicInterval = setInterval(() => {
+        index = (index + 1) % chords.length;
+        playChord(chords[index]);
+      }, 2400);
+    }
+
+    function stopMusic() {
+      if (musicInterval) {
+        clearInterval(musicInterval);
+        musicInterval = null;
+      }
+    }
+
+    function playPluck() {
+      if (!audioCtx) return;
+      const notes = [523.25, 659.25, 783.99, 587.33];
+      const note = notes[Math.floor(Math.random() * notes.length)];
+      playPianoNote(note, audioCtx.currentTime, 1.1, 0.11);
+    }
+
+    musicBtn.addEventListener("click", async () => {
+      initAudio();
+
+      if (audioCtx.state === "suspended") {
+        await audioCtx.resume();
+      }
+
+      if (!isPlaying) {
+        startMusic();
+        isPlaying = true;
+        musicBtn.textContent = "Stop Piano Ambient";
+      } else {
+        stopMusic();
+        isPlaying = false;
+        musicBtn.textContent = "Play Piano Ambient";
+      }
+    });
+
+    function drawFabric() {
+      ctx.clearRect(0, 0, width, height);
+
+      mouseX += (targetMouseX - mouseX) * 0.12;
+      mouseY += (targetMouseY - mouseY) * 0.12;
+
+      const amp = parseFloat(intensityInput.value);
+      const speed = parseFloat(speedInput.value);
+      const style = styleInput.value;
+
+      const rgb = hexToRgb(colorInput.value);
+      const strokeMain = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.72)`;
+      const strokeSoft = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.14)`;
+      const fillSoft = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.85)`;
+
+      const spacing = 14;
+
+      for (let y = 0; y < height; y += spacing) {
+        if (style === "lines") {
+          ctx.beginPath();
+        }
+
+        for (let x = 0; x < width; x += spacing) {
+          const dx = x - mouseX;
+          const dy = y - mouseY;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+
+          const influence = Math.max(0, 170 - dist) / 170;
+          const swirl = Math.sin(dist * 0.045 - time * 2.2) * influence * 55;
+          const pull = -dy * influence * 0.12;
+          const baseWave =
+            Math.sin(x * 0.012 + time * 1.4) * amp +
+            Math.cos(y * 0.015 + time * 1.2) * amp * 0.7;
+
+          const finalY = y + baseWave + swirl + pull + clickPulse * influence;
+          const finalX = x + Math.cos(dist * 0.03 - time) * influence * 10;
+
+          if (style === "lines") {
+            if (x === 0) {
+              ctx.moveTo(finalX, finalY);
+            } else {
+              ctx.lineTo(finalX, finalY);
+            }
+          } else {
+            ctx.fillStyle = fillSoft;
+            ctx.beginPath();
+            ctx.arc(finalX, finalY, 1.8 + influence * 1.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        if (style === "lines") {
+          ctx.strokeStyle = strokeSoft;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+
+          ctx.strokeStyle = strokeMain;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+      }
+
+      clickPulse *= 0.92;
+      time += speed;
+
+      requestAnimationFrame(drawFabric);
+    }
+
+    drawFabric();
+  </script>
+</body>
+</html>
